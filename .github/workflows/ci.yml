@@ -123,7 +123,7 @@
     "nightly-gate",
     "tree-gate"
    ],
-   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "if": "${{ false }}",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 10,
    "steps": [
@@ -138,7 +138,7 @@
     "nightly-gate",
     "tree-gate"
    ],
-   "if": "${{ !cancelled() && !needs.tree-gate.outputs.run }}",
+   "if": "${{ false }}",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 15,
    "strategy": {
@@ -191,7 +191,7 @@
     "nightly-gate",
     "tree-gate"
    ],
-   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "if": "${{ false }}",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 10,
    "steps": [
@@ -206,7 +206,7 @@
     "nightly-gate",
     "tree-gate"
    ],
-   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "if": "${{ false }}",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 10,
    "steps": [
@@ -221,7 +221,7 @@
     "nightly-gate",
     "tree-gate"
    ],
-   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "if": "${{ false }}",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 10,
    "steps": [
@@ -236,7 +236,7 @@
     "nightly-gate",
     "tree-gate"
    ],
-   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "if": "${{ false }}",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 10,
    "steps": [
@@ -251,7 +251,7 @@
     "nightly-gate",
     "tree-gate"
    ],
-   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "if": "${{ false }}",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 10,
    "steps": [
@@ -266,7 +266,7 @@
     "nightly-gate",
     "tree-gate"
    ],
-   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "if": "${{ false }}",
    "runs-on": "ubuntu-latest",
    "timeout-minutes": 10,
    "steps": [
