@@ -1,0 +1,303 @@
+{
+ "name": "CI",
+ "on": {
+  "push": {
+   "branches": [
+    "main",
+    "channel/**",
+    "hotfix/**"
+   ]
+  },
+  "pull_request": {
+   "branches": [
+    "main",
+    "channel/**"
+   ]
+  },
+  "workflow_call": null,
+  "workflow_dispatch": {
+   "inputs": {
+    "nightly": {
+     "description": "Run what the nightly run does",
+     "type": "boolean",
+     "default": true
+    }
+   }
+  }
+ },
+ "permissions": {
+  "contents": "read"
+ },
+ "concurrency": {
+  "group": "ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}",
+  "cancel-in-progress": true
+ },
+ "jobs": {
+  "nightly-gate": {
+   "name": "Nightly gate",
+   "if": "github.event_name == 'schedule' || inputs.nightly",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 5,
+   "permissions": {
+    "actions": "read"
+   },
+   "outputs": {
+    "tested": "${{ steps.gate.outputs.tested }}"
+   },
+   "steps": [
+    {
+     "name": "Check whether main's push run passed this commit",
+     "id": "gate",
+     "env": {
+      "GH_TOKEN": "${{ github.token }}",
+      "REPO": "${{ github.repository }}",
+      "SHA": "${{ github.sha }}"
+     },
+     "run": "if ! tested=$(gh api \"repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$SHA&per_page=100\" --jq '\n  [.workflow_runs[] | select(.head_sha == env.SHA and .head_branch == \"main\" and .event == \"push\")]\n  | max_by(.id)\n  | if . != null and .status == \"completed\" and .conclusion == \"success\" then \"true\" else \"false\" end\n'); then\n  echo \"::warning::Could not read the push runs of $SHA; running every job\"\n  tested=false\nfi\necho \"Push run of $SHA passed: $tested\"\necho \"tested=$tested\" >> \"$GITHUB_OUTPUT\"\n"
+    }
+   ]
+  },
+  "tree-gate": {
+   "name": "Tree gate",
+   "if": "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == 1",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 5,
+   "continue-on-error": true,
+   "permissions": {
+    "contents": "read",
+    "actions": "read"
+   },
+   "outputs": {
+    "run": "${{ steps.gate.outputs.run }}"
+   },
+   "steps": [
+    {
+     "uses": "actions/checkout@v6"
+    },
+    {
+     "uses": "oven-sh/setup-bun@v2",
+     "with": {
+      "bun-version-file": ".bun-version"
+     }
+    },
+    {
+     "name": "Install dependencies",
+     "run": "bun install --frozen-lockfile"
+    },
+    {
+     "name": "Look for a pull request's run that passed this tree",
+     "id": "gate",
+     "env": {
+      "GH_TOKEN": "${{ github.token }}"
+     },
+     "run": "bun scripts/tested-tree.ts"
+    }
+   ]
+  },
+  "tested-tree": {
+   "name": "Record the tested tree",
+   "if": "github.event_name == 'pull_request' && github.run_attempt == 1",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 5,
+   "steps": [
+    {
+     "name": "Read the tree",
+     "id": "tree",
+     "env": {
+      "GH_TOKEN": "${{ github.token }}"
+     },
+     "run": "tree=$(gh api \"repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA\" --jq .tree.sha)\necho \"$tree\" > tree\necho \"tree=$tree\" >> \"$GITHUB_OUTPUT\"\n"
+    },
+    {
+     "uses": "actions/upload-artifact@v7",
+     "with": {
+      "name": "ci-tree-${{ steps.tree.outputs.tree }}",
+      "path": "tree"
+     }
+    }
+   ]
+  },
+  "quality": {
+   "name": "Quality",
+   "needs": [
+    "nightly-gate",
+    "tree-gate"
+   ],
+   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 10,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "test": {
+   "name": "Test shard ${{ matrix.shard }}/4 with PostgreSQL ${{ matrix.postgres }} and S3",
+   "needs": [
+    "nightly-gate",
+    "tree-gate"
+   ],
+   "if": "${{ !cancelled() && !needs.tree-gate.outputs.run }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 15,
+   "strategy": {
+    "fail-fast": false,
+    "matrix": {
+     "postgres": "${{ fromJSON((github.event_name == 'schedule' || inputs.nightly) && (needs.nightly-gate.outputs.tested == 'true' && '[\"17\"]' || '[\"17\",\"18\"]') || '[\"18\"]') }}",
+     "shard": [
+      1,
+      2,
+      3,
+      4
+     ]
+    }
+   },
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "test-passed-before": {
+   "name": "Test shard ${{ matrix.shard }}/4 with PostgreSQL 18 and S3",
+   "needs": "tree-gate",
+   "if": "needs.tree-gate.outputs.run",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 5,
+   "strategy": {
+    "matrix": {
+     "shard": [
+      1,
+      2,
+      3,
+      4
+     ]
+    }
+   },
+   "steps": [
+    {
+     "name": "Name the run that passed this shard",
+     "env": {
+      "RUN": "${{ needs.tree-gate.outputs.run }}"
+     },
+     "run": "echo \"::notice::This tree passed in $RUN\""
+    }
+   ]
+  },
+  "build": {
+   "name": "Build deployable artifacts",
+   "needs": [
+    "nightly-gate",
+    "tree-gate"
+   ],
+   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 10,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "proxy-image": {
+   "name": "Build the proxy image",
+   "needs": [
+    "nightly-gate",
+    "tree-gate"
+   ],
+   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 10,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "platform-image": {
+   "name": "Build the AWS platform services' image",
+   "needs": [
+    "nightly-gate",
+    "tree-gate"
+   ],
+   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 10,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "runner-image": {
+   "name": "Build the Cloudflare runner image",
+   "needs": [
+    "nightly-gate",
+    "tree-gate"
+   ],
+   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 10,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "release-artifacts": {
+   "name": "Verify release artifacts",
+   "needs": [
+    "nightly-gate",
+    "tree-gate"
+   ],
+   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 10,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "tofu": {
+   "name": "Check the OpenTofu modules",
+   "needs": [
+    "nightly-gate",
+    "tree-gate"
+   ],
+   "if": "${{ !cancelled() && needs.nightly-gate.outputs.tested != 'true' && !needs.tree-gate.outputs.run }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 10,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "clamscan": {
+   "name": "Scan files with a real ClamAV",
+   "needs": "nightly-gate",
+   "if": "${{ !cancelled() && (github.event_name == 'schedule' || inputs.nightly) }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 20,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  },
+  "local-smoke": {
+   "name": "Walk the local stack end to end",
+   "needs": "nightly-gate",
+   "if": "${{ !cancelled() && (github.event_name == 'schedule' || inputs.nightly) }}",
+   "runs-on": "ubuntu-latest",
+   "timeout-minutes": 30,
+   "steps": [
+    {
+     "run": "echo stub"
+    }
+   ]
+  }
+ }
+}
